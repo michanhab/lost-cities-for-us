@@ -29,6 +29,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Lost Cities Online", lifespan=lifespan)
 
+STAMP_MAX_LEN = 20  # static/game.js の STAMP_MAX_LEN と合わせる
 COLORS = ["red", "blue", "green", "yellow", "white"]
 COLOR_NAMES = {
     "red": "火山 (赤)",
@@ -484,10 +485,13 @@ class GameRoom:
 
 # Room Manager
 rooms: Dict[str, GameRoom] = {}
-waiting_random_rooms: List[str] = []
 
 def generate_room_id() -> str:
-    return "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
+    # 6桁の数字のみ（重複しないコードを払い出す）
+    while True:
+        room_id = "".join(random.choices(string.digits, k=6))
+        if room_id not in rooms:
+            return room_id
 
 async def broadcast_room_state(room: GameRoom):
     for p_id, p_data in list(room.players.items()):
@@ -535,21 +539,6 @@ async def create_room(max_rounds: int = 3, time_limit: int = 0):
     room = GameRoom(room_id, is_random=False, max_rounds=max_rounds, time_limit=time_limit)
     rooms[room_id] = room
     return {"room_id": room_id}
-
-@app.get("/api/room/random")
-async def match_random(max_rounds: int = 3):
-    # Find existing waiting random room
-    global waiting_random_rooms
-    waiting_random_rooms = [r_id for r_id in waiting_random_rooms if r_id in rooms and len(rooms[r_id].players) < 2]
-    if waiting_random_rooms:
-        room_id = waiting_random_rooms.pop(0)
-        return {"room_id": room_id}
-    else:
-        room_id = generate_room_id()
-        room = GameRoom(room_id, is_random=True, max_rounds=max_rounds, time_limit=45)
-        rooms[room_id] = room
-        waiting_random_rooms.append(room_id)
-        return {"room_id": room_id}
 
 
 @app.websocket("/ws/{room_id}/{player_id}")
@@ -604,6 +593,18 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, player_id: str,
             elif action_type == "rematch":
                 room.request_rematch(player_id)
                 await broadcast_room_state(room)
+
+            elif action_type == "stamp":
+                text = data.get("text")
+                text = text.strip()[:STAMP_MAX_LEN] if isinstance(text, str) else ""
+                if text and player_id in room.players:
+                    msg = {"type": "stamp", "text": text, "name": room.players[player_id]["name"]}
+                    for other_id, other in list(room.players.items()):
+                        if other_id != player_id and other.get("ws"):
+                            try:
+                                await other["ws"].send_json(msg)
+                            except Exception:
+                                pass
 
             elif action_type == "update_name":
                 new_name = data.get("name", "").strip()
