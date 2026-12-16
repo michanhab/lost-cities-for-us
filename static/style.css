@@ -226,9 +226,10 @@ input[type="text"]:focus {
 }
 
 .join-room-section {
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 14px;
-  margin-bottom: 14px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 10px 12px;
 }
 
 .mobile-connect-banner {
@@ -440,7 +441,8 @@ input[type="text"]:focus {
   padding: 12px 24px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
 }
 
 .code-label {
@@ -1776,6 +1778,101 @@ input:checked + .slider:before {
   15% { opacity: 1; transform: translate(-50%, 0); }
   80% { opacity: 1; transform: translate(-50%, 0); }
   100% { opacity: 0; transform: translate(-50%, -10px); }
+}
+
+/* 煽りスタンプ */
+.stamp-panel {
+  position: absolute;
+  top: 56px;
+  right: 8px;
+  width: min(300px, calc(100% - 16px));
+  background: rgba(13, 27, 42, 0.97);
+  border: 1px solid var(--accent-gold);
+  border-radius: 14px;
+  padding: 8px;
+  z-index: 150;
+}
+
+.stamp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.stamp-option {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  padding: 10px 6px;
+  cursor: pointer;
+}
+
+.stamp-option:active {
+  background: rgba(255, 209, 102, 0.3);
+}
+
+.stamp-editor {
+  margin-top: 8px;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.stamp-editor-label {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.stamp-edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.stamp-edit-input {
+  font-size: 0.85rem;
+  padding: 7px 10px;
+}
+
+.stamp-display {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 90%;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.88);
+  border: 2px solid var(--accent-gold);
+  border-radius: 20px;
+  padding: 14px 22px;
+  z-index: 180;
+  pointer-events: none;
+  animation: stampPop 2.8s forwards ease-out;
+}
+
+.stamp-from {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.stamp-text {
+  font-size: 1.4rem;
+  font-weight: 900;
+  color: var(--accent-gold);
+}
+
+@keyframes stampPop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  10% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+  18% { transform: translate(-50%, -50%) scale(1); }
+  85% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 .hidden {

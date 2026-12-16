@@ -26,35 +26,26 @@
         <div class="player-name-section">
           <label for="playerNameInput">あなたのプレイヤー名</label>
           <div class="input-with-random">
-            <input type="text" id="playerNameInput" maxlength="10" placeholder="探検家" value="探検家">
-            <button id="randomNameBtn" class="btn-icon" title="ランダムな名前">🎲</button>
+            <input type="text" id="playerNameInput" maxlength="10" placeholder="プレイヤー名を入力">
           </div>
         </div>
 
         <div class="menu-buttons">
-          <button id="passAndPlayBtn" class="btn btn-pass-play btn-large">
-            <span class="btn-icon-lead">📱</span>
-            <div class="btn-text-group">
-              <span class="btn-main-text">1台のスマホで対面対戦</span>
-              <span class="btn-sub-text">サーバー不要！1台の端末を交互に渡して遊ぶ</span>
-            </div>
-          </button>
-
           <button id="createRoomBtn" class="btn btn-primary btn-large">
             <span class="btn-icon-lead">🏰</span>
             <div class="btn-text-group">
               <span class="btn-main-text">友達と対戦（ルーム作成）</span>
-              <span class="btn-sub-text">招待URLを発行してLINE等で招待（標準3ラウンド制）</span>
+              <span class="btn-sub-text">6桁の数字コードを発行して友達を招待（標準3ラウンド制）</span>
             </div>
           </button>
 
-          <button id="randomMatchBtn" class="btn btn-accent btn-large">
-            <span class="btn-icon-lead">⚡</span>
-            <div class="btn-text-group">
-              <span class="btn-main-text">ランダム対戦（マッチング）</span>
-              <span class="btn-sub-text">全国のプレイヤーと対戦（標準3ラウンド制）</span>
+          <div class="join-room-section">
+            <label for="joinRoomCodeInput">ルームコードで参加</label>
+            <div class="join-input-group">
+              <input type="text" id="joinRoomCodeInput" placeholder="6桁の数字コード" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
+              <button id="joinRoomBtn" class="btn btn-outline">参加する</button>
             </div>
-          </button>
+          </div>
 
           <button id="cpuMatchBtn" class="btn btn-secondary btn-large">
             <span class="btn-icon-lead">🤖</span>
@@ -63,14 +54,6 @@
               <span class="btn-sub-text">いつでもすぐに遊べるAI練習モード（3ラウンド制）</span>
             </div>
           </button>
-        </div>
-
-        <div class="join-room-section">
-          <label>ルームコードで参加</label>
-          <div class="join-input-group">
-            <input type="text" id="joinRoomCodeInput" placeholder="6桁のコード" maxlength="6">
-            <button id="joinRoomBtn" class="btn btn-outline">参加する</button>
-          </div>
         </div>
 
         <div class="mobile-connect-banner">
@@ -100,6 +83,7 @@
         <div class="room-code-display">
           <span class="code-label">ルームコード</span>
           <span id="displayRoomCode" class="code-value">------</span>
+          <button id="copyCodeBtn" class="btn btn-small btn-primary">📋 コードをコピー</button>
         </div>
 
         <div class="invite-url-box">
@@ -152,8 +136,8 @@
         </div>
 
         <div class="header-menu-btn-group">
+          <button id="stampBtn" class="btn-icon-round" title="スタンプ">💬</button>
           <button id="returnToLobbyBtn" class="btn-icon-round" title="ホーム（ロビー）に戻る">🏠</button>
-          <button id="gameMenuBtn" class="btn-icon-round" title="設定メニュー">⚙️</button>
         </div>
       </header>
 
@@ -514,8 +498,7 @@
         <div class="setting-name-section" style="background: rgba(0,0,0,0.3); padding: 10px 12px; border-radius: 12px; margin-bottom: 6px;">
           <label for="settingsNameInput" style="font-size: 0.8rem; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 6px;">プレイヤー名</label>
           <div class="input-with-random" style="display: flex; gap: 6px;">
-            <input type="text" id="settingsNameInput" maxlength="10" placeholder="探検家" value="探検家" style="flex: 1;">
-            <button id="settingsRandomNameBtn" class="btn-icon" title="ランダム名">🎲</button>
+            <input type="text" id="settingsNameInput" maxlength="10" placeholder="プレイヤー名を入力" style="flex: 1;">
             <button id="saveNameBtn" class="btn btn-primary btn-small" style="padding: 0 14px; font-weight: 900;">保存</button>
           </div>
         </div>
@@ -551,21 +534,6 @@
       </div>
     </div>
 
-    <!-- ========== PASS & PLAY TURN MODAL (手札隠し・交代カーテン) ========== -->
-    <div id="passTurnModal" class="modal-overlay hidden" style="background: rgba(13, 27, 42, 0.98);">
-      <div class="modal-card pass-turn-card" style="text-align: center; align-items: center; padding: 30px 20px;">
-        <div class="pass-turn-icon" style="font-size: 3rem; margin-bottom: 10px;">📱 ➔ 👤</div>
-        <h2 id="passTurnTitle" style="color: var(--accent-gold); font-size: 1.4rem;">プレイヤーのターン</h2>
-        <p class="pass-turn-subtext" style="color: var(--text-muted); font-size: 0.9rem; margin: 12px 0 20px 0; line-height: 1.5;">
-          端末を次のプレイヤーに渡してください。<br>
-          <span style="color: var(--accent-cyan); font-weight: 800;">※ 画面を見る前に手札は隠されています</span>
-        </p>
-        <button id="startPassedTurnBtn" class="btn btn-primary btn-large btn-full" style="justify-content: center;">
-          <span style="font-size: 1.1rem; font-weight: 900;">タップして手札を表示 ➔</span>
-        </button>
-      </div>
-    </div>
-
     <!-- ========== GAME LOG DRAWER ========== -->
     <div id="logDrawer" class="log-drawer hidden">
       <div class="log-header">
@@ -573,6 +541,26 @@
         <button id="closeLogBtn" class="btn-icon-small">✕</button>
       </div>
       <div class="log-content" id="logContent"></div>
+    </div>
+
+    <!-- スタンプ選択パネル -->
+    <div id="stampPanel" class="stamp-panel hidden">
+      <div class="stamp-grid" id="stampGrid"></div>
+      <button id="toggleStampEditBtn" class="btn btn-outline btn-small btn-full" style="margin-top: 8px;">✏️ 文言を編集する</button>
+      <div id="stampEditor" class="stamp-editor hidden">
+        <div class="stamp-editor-label">文言（20文字まで）</div>
+        <div id="stampEditList" class="stamp-edit-list"></div>
+        <div style="display: flex; gap: 6px; margin-top: 8px;">
+          <button id="saveStampsBtn" class="btn btn-primary btn-small" style="flex: 1; font-weight: 900;">保存</button>
+          <button id="resetStampsBtn" class="btn btn-outline btn-small">初期値に戻す</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- スタンプ表示（受信・送信共通） -->
+    <div id="stampDisplay" class="stamp-display hidden">
+      <div class="stamp-from" id="stampFrom"></div>
+      <div class="stamp-text" id="stampText"></div>
     </div>
 
     <!-- トースト通知 -->

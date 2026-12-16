@@ -142,7 +142,7 @@ const sounds = new SoundEngine();
 let myPlayerId = localStorage.getItem("lc_player_id") || "P_" + Math.random().toString(36).substring(2, 9);
 localStorage.setItem("lc_player_id", myPlayerId);
 
-let myPlayerName = localStorage.getItem("lc_player_name") || "探検家" + Math.floor(Math.random() * 900 + 100);
+let myPlayerName = localStorage.getItem("lc_player_name") || "";
 let currentRoomId = null;
 let ws = null;
 let peer = null;
@@ -150,9 +150,8 @@ let peerConn = null;
 let isPeerHost = false;
 let currentGameState = null;
 let selectedHandCardId = null;
-let gameMode = "online"; // "online", "cpu", "pass_play"
+let gameMode = "online"; // "online", "cpu", "p2p_guest"
 let cpuGameInstance = null;
-let passPlayInstance = null;
 
 // Settings
 let settings = {
@@ -196,8 +195,7 @@ const modals = {
   tutorial: document.getElementById("tutorialModal"),
   stats: document.getElementById("statsModal"),
   settings: document.getElementById("settingsModal"),
-  mobileConnect: document.getElementById("mobileConnectModal"),
-  passTurn: document.getElementById("passTurnModal")
+  mobileConnect: document.getElementById("mobileConnectModal")
 };
 
 // サーバー(FastAPI)が動いているか判定（結果はキャッシュ）
@@ -259,14 +257,8 @@ function showToast(message) {
 }
 
 // --- INITIALIZATION ---
-function generateRandomName() {
-  const titles = ["勇敢な", "伝説の", "迅速な", "賢明な", "古代の", "若き", "熟練の", "気高き", "疾風の"];
-  const roles = ["探検家", "考古学者", "冒険者", "地図職人", "トレジャーハンター", "航海士"];
-  return titles[Math.floor(Math.random() * titles.length)] + roles[Math.floor(Math.random() * roles.length)];
-}
-
 function updateAndSavePlayerName(newName, notify = false) {
-  const clean = (newName || "").trim().substring(0, 10) || "探検家";
+  const clean = (newName || "").trim().substring(0, 10);
   myPlayerName = clean;
   localStorage.setItem("lc_player_name", myPlayerName);
 
@@ -277,29 +269,140 @@ function updateAndSavePlayerName(newName, notify = false) {
   if (settingsInput) settingsInput.value = myPlayerName;
 
   const myNameBadge = document.getElementById("myName");
-  if (myNameBadge) myNameBadge.textContent = myPlayerName;
+  if (myNameBadge) myNameBadge.textContent = myPlayerName || "あなた";
 
-  if (ws && ws.readyState === WebSocket.OPEN) {
+  if (ws && ws.readyState === WebSocket.OPEN && myPlayerName) {
     ws.send(JSON.stringify({ type: "update_name", name: myPlayerName }));
   }
 
   if (notify) {
-    showToast(`名前を「${myPlayerName}」に保存しました！`);
-    sounds.playSelect();
+    if (myPlayerName) {
+      showToast(`名前を「${myPlayerName}」に保存しました！`);
+      sounds.playSelect();
+    } else {
+      showToast("プレイヤー名を入力してください");
+      sounds.playError();
+    }
   }
 }
 
+// ロビーの入力欄から名前を確定する。未入力なら警告して false を返す
+function requirePlayerName() {
+  const input = document.getElementById("playerNameInput");
+  updateAndSavePlayerName(input ? input.value : myPlayerName);
+  if (!myPlayerName) {
+    showToast("プレイヤー名を入力してください");
+    sounds.playError();
+    if (input) input.focus();
+    return false;
+  }
+  return true;
+}
+
+// ルームコード: 6桁の数字のみ
+function generateRoomCode() {
+  let code = "";
+  for (let i = 0; i < 6; i++) code += Math.floor(Math.random() * 10);
+  return code;
+}
+
+// --- 煽りスタンプ ---
+const STAMP_MAX_LEN = 20;
+const DEFAULT_STAMPS = [
+  "ふっ、そんなものか 😏",
+  "よわw 🤣",
+  "ドンマイ！ 😘",
+  "その手でいいの？ 🤔",
+  "余裕すぎる 😎",
+  "まだまだ！ 🔥",
+  "ナイス！ 👏",
+  "待ちくたびれた… 🥱",
+  "ぐぬぬ… 😤",
+  "勝負あったな 👑"
+];
+
+// 自分用スタンプ（プレイヤーが編集可能・localStorage に保存）
+let stamps = DEFAULT_STAMPS.slice();
+try {
+  const saved = JSON.parse(localStorage.getItem("lc_stamps") || "null");
+  if (Array.isArray(saved) && saved.length === DEFAULT_STAMPS.length) {
+    stamps = saved.map((s, i) => String(s || "").trim().slice(0, STAMP_MAX_LEN) || DEFAULT_STAMPS[i]);
+  }
+} catch(e) {}
+
+let stampTimer = null;
+
+function saveStamps(list) {
+  stamps = list.map((s, i) => String(s || "").trim().slice(0, STAMP_MAX_LEN) || DEFAULT_STAMPS[i]);
+  localStorage.setItem("lc_stamps", JSON.stringify(stamps));
+  renderStampPanel();
+  renderStampEditor();
+}
+
+function renderStampPanel() {
+  const grid = document.getElementById("stampGrid");
+  if (!grid) return;
+  grid.innerHTML = "";
+  stamps.forEach((text) => {
+    const b = document.createElement("button");
+    b.className = "stamp-option";
+    b.textContent = text;
+    b.addEventListener("click", () => {
+      sendStamp(text);
+      document.getElementById("stampPanel").classList.add("hidden");
+    });
+    grid.appendChild(b);
+  });
+}
+
+function renderStampEditor() {
+  const box = document.getElementById("stampEditList");
+  if (!box) return;
+  box.innerHTML = "";
+  stamps.forEach((text, i) => {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "stamp-edit-input";
+    input.maxLength = STAMP_MAX_LEN;
+    input.value = text;
+    input.dataset.index = i;
+    box.appendChild(input);
+  });
+}
+
+function showStamp(fromName, text) {
+  text = String(text || "").trim().slice(0, STAMP_MAX_LEN);
+  if (!text) return;
+  document.getElementById("stampFrom").textContent = fromName;
+  document.getElementById("stampText").textContent = text;
+  const el = document.getElementById("stampDisplay");
+  el.classList.remove("hidden");
+  // アニメーションを再始動
+  el.style.animation = "none";
+  void el.offsetWidth;
+  el.style.animation = "";
+  clearTimeout(stampTimer);
+  stampTimer = setTimeout(() => el.classList.add("hidden"), 2800);
+}
+
+function sendStamp(text) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: "stamp", text }));
+  } else if (peerConn && peerConn.open) {
+    peerConn.send({ type: "stamp", text, name: myPlayerName });
+  } else {
+    showToast("スタンプは友達対戦中のみ送れます");
+    sounds.playError();
+    return;
+  }
+  showStamp(myPlayerName || "あなた", text);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
-  // サーバーがない環境（GitHub Pages / file:// など）ではランダム対戦を無効化し、
+  // サーバーがない環境（GitHub Pages / file:// など）では
   // 友達対戦は PeerJS による P2P 接続に切り替える
   detectServer().then(available => {
     if (available) return;
-    const rnd = document.getElementById("randomMatchBtn");
-    if (rnd) {
-      rnd.disabled = true;
-      rnd.title = "サーバー起動時のみ利用できます";
-      rnd.style.opacity = "0.4";
-    }
     const banner = document.querySelector(".mobile-connect-banner");
     if (banner) banner.style.display = "none";
   });
@@ -328,30 +431,24 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  document.getElementById("randomNameBtn").addEventListener("click", () => {
-    const rnd = generateRandomName();
-    updateAndSavePlayerName(rnd, true);
-  });
-
-  const settingsRndBtn = document.getElementById("settingsRandomNameBtn");
-  if (settingsRndBtn) {
-    settingsRndBtn.addEventListener("click", () => {
-      const rnd = generateRandomName();
-      updateAndSavePlayerName(rnd, true);
-    });
-  }
-
   // Buttons in Lobby
-  document.getElementById("passAndPlayBtn").addEventListener("click", startPassAndPlayMatch);
-  document.getElementById("createRoomBtn").addEventListener("click", () => createOnlineRoom(3, 0));
-  document.getElementById("randomMatchBtn").addEventListener("click", matchRandomOnline);
+  document.getElementById("createRoomBtn").addEventListener("click", () => {
+    if (!requirePlayerName()) return;
+    createOnlineRoom(3, 0);
+  });
   document.getElementById("cpuMatchBtn").addEventListener("click", startCpuMatch);
+
+  const joinCodeInput = document.getElementById("joinRoomCodeInput");
+  joinCodeInput.addEventListener("input", () => {
+    joinCodeInput.value = joinCodeInput.value.replace(/\D/g, "").slice(0, 6);
+  });
   document.getElementById("joinRoomBtn").addEventListener("click", () => {
-    const code = document.getElementById("joinRoomCodeInput").value.trim().toUpperCase();
-    if (code.length === 6) {
+    if (!requirePlayerName()) return;
+    const code = joinCodeInput.value.trim();
+    if (/^\d{6}$/.test(code)) {
       joinOnlineRoom(code);
     } else {
-      showToast("6桁のルームコードを入力してください");
+      showToast("6桁の数字のルームコードを入力してください");
       sounds.playError();
     }
   });
@@ -378,6 +475,22 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("settingsBtn").addEventListener("click", () => showModal("settings"));
 
   // Waiting Room Actions
+  document.getElementById("copyCodeBtn").addEventListener("click", () => {
+    const code = document.getElementById("displayRoomCode").textContent;
+    const done = () => {
+      showToast("ルームコードをコピーしました！");
+      sounds.playSelect();
+    };
+    navigator.clipboard.writeText(code).then(done).catch(() => {
+      const ta = document.createElement("textarea");
+      ta.value = code;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      done();
+    });
+  });
   document.getElementById("copyUrlBtn").addEventListener("click", () => {
     const input = document.getElementById("inviteUrlInput");
     navigator.clipboard.writeText(input.value).then(() => {
@@ -415,19 +528,29 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Game UI Controls
   document.getElementById("drawDeckSlot").addEventListener("click", onDrawFromDeck);
-  document.getElementById("gameMenuBtn").addEventListener("click", () => showModal("settings"));
-
-  // Pass and play curtain button
-  const startPassedBtn = document.getElementById("startPassedTurnBtn");
-  if (startPassedBtn) {
-    startPassedBtn.addEventListener("click", () => {
-      sounds.playSelect();
-      hideModal("passTurn");
-      if (passPlayInstance) {
-        passPlayInstance.resumeTurn();
-      }
-    });
-  }
+  // Stamp (煽りスタンプ)
+  const stampPanel = document.getElementById("stampPanel");
+  renderStampPanel();
+  renderStampEditor();
+  document.getElementById("toggleStampEditBtn").addEventListener("click", () => {
+    sounds.playSelect();
+    document.getElementById("stampEditor").classList.toggle("hidden");
+  });
+  document.getElementById("saveStampsBtn").addEventListener("click", () => {
+    const inputs = document.querySelectorAll("#stampEditList .stamp-edit-input");
+    saveStamps(Array.from(inputs).map(i => i.value));
+    showToast("スタンプを保存しました！");
+    sounds.playSelect();
+  });
+  document.getElementById("resetStampsBtn").addEventListener("click", () => {
+    saveStamps(DEFAULT_STAMPS);
+    showToast("スタンプを初期値に戻しました");
+    sounds.playSelect();
+  });
+  document.getElementById("stampBtn").addEventListener("click", () => {
+    sounds.playSelect();
+    stampPanel.classList.toggle("hidden");
+  });
 
   // Return to Lobby
   const handleExitToLobby = () => {
@@ -440,11 +563,9 @@ document.addEventListener("DOMContentLoaded", () => {
       closeP2P();
       gameMode = "online";
       cpuGameInstance = null;
-      passPlayInstance = null;
       currentGameState = null;
       hideModal("settings");
       hideModal("result");
-      hideModal("passTurn");
       showScreen("lobby");
     }
   };
@@ -469,10 +590,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Result Modal Next / Rematch
   document.getElementById("nextRoundBtn").addEventListener("click", (e) => {
-    if (gameMode === "pass_play" && passPlayInstance) {
-      passPlayInstance.nextRound();
-      hideModal("result");
-    } else if (gameMode === "cpu" && cpuGameInstance) {
+    if (gameMode === "cpu" && cpuGameInstance) {
       cpuGameInstance.nextRound();
       hideModal("result");
     } else if (ws) {
@@ -487,10 +605,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("rematchBtn").addEventListener("click", (e) => {
-    if (gameMode === "pass_play" && passPlayInstance) {
-      passPlayInstance.restart();
-      hideModal("result");
-    } else if (gameMode === "cpu" && cpuGameInstance) {
+    if (gameMode === "cpu" && cpuGameInstance) {
       cpuGameInstance.restart();
       hideModal("result");
     } else if (ws) {
@@ -509,7 +624,6 @@ document.addEventListener("DOMContentLoaded", () => {
     closeP2P();
     gameMode = "online";
     cpuGameInstance = null;
-    passPlayInstance = null;
     hideModal("result");
     showScreen("lobby");
   });
@@ -540,8 +654,14 @@ document.addEventListener("DOMContentLoaded", () => {
   // URL Query Room Check (direct join)
   const urlParams = new URLSearchParams(window.location.search);
   const roomParam = urlParams.get("room");
-  if (roomParam) {
-    joinOnlineRoom(roomParam.toUpperCase());
+  if (roomParam && /^\d{6}$/.test(roomParam)) {
+    if (myPlayerName) {
+      joinOnlineRoom(roomParam);
+    } else {
+      // 名前未設定ならコードだけ入力しておき、名前入力を促す
+      joinCodeInput.value = roomParam;
+      showToast("プレイヤー名を入力して「参加する」を押してください");
+    }
   }
 
   updateStatsDisplay();
@@ -590,18 +710,6 @@ async function createOnlineRoom(maxRounds = 3, timeLimit = 0) {
   }
 }
 
-async function matchRandomOnline() {
-  sounds.playSelect();
-  try {
-    const res = await fetch("/api/room/random");
-    const data = await res.json();
-    connectWebSocket(data.room_id);
-  } catch (err) {
-    showToast("マッチングに失敗しました");
-    sounds.playError();
-  }
-}
-
 async function joinOnlineRoom(roomId) {
   sounds.playSelect();
   if (!(await detectServer())) {
@@ -633,7 +741,6 @@ function resetForP2P() {
   if (ws) { ws.close(); ws = null; }
   closeP2P();
   cpuGameInstance = null;
-  passPlayInstance = null;
   currentGameState = null;
   selectedHandCardId = null;
 }
@@ -657,7 +764,7 @@ function createP2PRoom() {
   }
   resetForP2P();
   isPeerHost = true;
-  const code = Math.random().toString(36).substring(2, 8).toUpperCase().padEnd(6, "X");
+  const code = generateRoomCode();
   currentRoomId = code;
 
   peer = new Peer(P2P_PREFIX + code);
@@ -699,6 +806,10 @@ function onHostReceive(msg) {
     cpuGameInstance.update();
     return;
   }
+  if (msg.type === "stamp") {
+    showStamp(String(msg.name || "ゲスト").slice(0, 10), msg.text);
+    return;
+  }
   if (!cpuGameInstance) return;
   const g = cpuGameInstance;
   if (msg.type === "play_card") g.playCard("P2P_GUEST", msg.card_id, msg.action);
@@ -733,6 +844,8 @@ function joinP2PRoom(code) {
       if (msg && msg.type === "state_update") {
         currentGameState = msg.state;
         handleGameStateUpdate(msg.state);
+      } else if (msg && msg.type === "stamp") {
+        showStamp(String(msg.name || "ホスト").slice(0, 10), msg.text);
       }
     });
     conn.on("close", () => {
@@ -774,6 +887,8 @@ function connectWebSocket(roomId) {
       if (data.type === "state_update") {
         currentGameState = data.state;
         handleGameStateUpdate(data.state);
+      } else if (data.type === "stamp") {
+        showStamp(String(data.name || "相手").slice(0, 12), data.text);
       } else if (data.type === "error") {
         showToast(data.message);
         sounds.playError();
@@ -1108,9 +1223,7 @@ function onPlaySelectedCardToExpedition() {
   if (!selectedHandCardId || !currentGameState) return;
   sounds.playCardPlay();
   
-  if (gameMode === "pass_play" && passPlayInstance) {
-    passPlayInstance.playCard(selectedHandCardId, "expedition");
-  } else if (gameMode === "cpu" && cpuGameInstance) {
+  if (gameMode === "cpu" && cpuGameInstance) {
     cpuGameInstance.playCard(myPlayerId, selectedHandCardId, "expedition");
   } else if (ws) {
     ws.send(JSON.stringify({
@@ -1128,9 +1241,7 @@ function onDiscardSelectedCard() {
   if (!selectedHandCardId || !currentGameState) return;
   sounds.playDiscard();
 
-  if (gameMode === "pass_play" && passPlayInstance) {
-    passPlayInstance.playCard(selectedHandCardId, "discard");
-  } else if (gameMode === "cpu" && cpuGameInstance) {
+  if (gameMode === "cpu" && cpuGameInstance) {
     cpuGameInstance.playCard(myPlayerId, selectedHandCardId, "discard");
   } else if (ws) {
     ws.send(JSON.stringify({
@@ -1196,9 +1307,7 @@ function onDiscardSlotClick(color) {
     }
 
     sounds.playDraw();
-    if (gameMode === "pass_play" && passPlayInstance) {
-      passPlayInstance.drawCard("discard", color);
-    } else if (gameMode === "cpu" && cpuGameInstance) {
+    if (gameMode === "cpu" && cpuGameInstance) {
       cpuGameInstance.drawCard(myPlayerId, "discard", color);
     } else if (ws) {
       ws.send(JSON.stringify({
@@ -1221,9 +1330,7 @@ function onDrawFromDeck() {
   }
 
   sounds.playDraw();
-  if (gameMode === "pass_play" && passPlayInstance) {
-    passPlayInstance.drawCard("deck");
-  } else if (gameMode === "cpu" && cpuGameInstance) {
+  if (gameMode === "cpu" && cpuGameInstance) {
     cpuGameInstance.drawCard(myPlayerId, "deck");
   } else if (ws) {
     ws.send(JSON.stringify({
@@ -1374,7 +1481,7 @@ class CpuGame {
     this.currentRound = 1;
     this.p1 = opts.p1Id || myPlayerId;
     this.p2 = opts.p2Id || "CPU_BOT";
-    this.p1Name = opts.p1Name || myPlayerName;
+    this.p1Name = opts.p1Name || myPlayerName || "あなた";
     this.p2Name = opts.p2Name || "AI教授・アレン";
     this.vsCpu = !opts.p2Id;
     this.cumulativeScores = { [this.p1]: 0, [this.p2]: 0 };
@@ -1744,302 +1851,6 @@ function startCpuMatch() {
   gameMode = "cpu";
   cpuGameInstance = new CpuGame();
   cpuGameInstance.update();
-}
-
-// ====================================================
-// PASS & PLAY ENGINE (1台のスマホで2人対面対戦)
-// ====================================================
-
-class PassAndPlayGame {
-  constructor() {
-    this.maxRounds = 3;
-    this.currentRound = 1;
-    this.p1 = "PLAYER_1";
-    this.p2 = "PLAYER_2";
-    this.p1Name = myPlayerName || "プレイヤー1";
-    this.p2Name = "プレイヤー2";
-    this.cumulativeScores = { [this.p1]: 0, [this.p2]: 0 };
-    this.roundScores = { [this.p1]: [], [this.p2]: [] };
-    this.status = "playing";
-    this.initRound();
-  }
-
-  initRound() {
-    this.deck = this.createDeck();
-    this.discardPiles = { red: [], blue: [], green: [], yellow: [], white: [] };
-    this.hands = {
-      [this.p1]: [this.deck.pop(), this.deck.pop(), this.deck.pop(), this.deck.pop(), this.deck.pop(), this.deck.pop(), this.deck.pop(), this.deck.pop()],
-      [this.p2]: [this.deck.pop(), this.deck.pop(), this.deck.pop(), this.deck.pop(), this.deck.pop(), this.deck.pop(), this.deck.pop(), this.deck.pop()]
-    };
-    this.sortHand(this.p1);
-    this.sortHand(this.p2);
-    this.expeditions = {
-      [this.p1]: { red: [], blue: [], green: [], yellow: [], white: [] },
-      [this.p2]: { red: [], blue: [], green: [], yellow: [], white: [] }
-    };
-    this.turnPlayer = (this.currentRound % 2 === 1) ? this.p1 : this.p2;
-    this.turnStep = 1;
-    this.lastDiscardedColor = null;
-    this.history = [];
-    this.lastActionText = `第 ${this.currentRound} ラウンド開始！ ${this.getCurrentPlayerName()} のターンです。`;
-    this.status = "playing";
-  }
-
-  getCurrentPlayerName() {
-    return this.turnPlayer === this.p1 ? this.p1Name : this.p2Name;
-  }
-
-  getNextPlayerName() {
-    return this.turnPlayer === this.p1 ? this.p2Name : this.p1Name;
-  }
-
-  createDeck() {
-    const deck = [];
-    COLORS.forEach(c => {
-      for (let i = 0; i < 3; i++) {
-        deck.push({ id: `${c}_inv_${i}`, color: c, type: "investment", value: 0, label: "投資" });
-      }
-      for (let v = 2; v <= 10; v++) {
-        deck.push({ id: `${c}_${v}`, color: c, type: "number", value: v, label: String(v) });
-      }
-    });
-    for (let i = deck.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [deck[i], deck[j]] = [deck[j], deck[i]];
-    }
-    return deck;
-  }
-
-  sortHand(pId) {
-    const order = { red: 0, blue: 1, green: 2, yellow: 3, white: 4 };
-    this.hands[pId].sort((a, b) => {
-      if (order[a.color] !== order[b.color]) return order[a.color] - order[b.color];
-      if (a.type !== b.type) return a.type === "investment" ? -1 : 1;
-      return a.value - b.value;
-    });
-  }
-
-  canPlayExpedition(pId, card) {
-    const exp = this.expeditions[pId][card.color];
-    if (card.type === "investment") {
-      const hasNum = exp.some(c => c.type === "number");
-      if (hasNum) return false;
-      const invCount = exp.filter(c => c.type === "investment").length;
-      return invCount < 3;
-    } else {
-      let maxNum = 0;
-      exp.forEach(c => {
-        if (c.type === "number" && c.value > maxNum) maxNum = c.value;
-      });
-      return card.value > maxNum;
-    }
-  }
-
-  playCard(cardId, action) {
-    if (this.status !== "playing" || this.turnStep !== 1) return;
-    const pId = this.turnPlayer;
-    const hand = this.hands[pId];
-    const cardIdx = hand.findIndex(c => c.id === cardId);
-    if (cardIdx === -1) return;
-    const card = hand[cardIdx];
-
-    if (action === "expedition") {
-      if (!this.canPlayExpedition(pId, card)) return;
-      hand.splice(cardIdx, 1);
-      this.expeditions[pId][card.color].push(card);
-      this.lastDiscardedColor = null;
-      const name = this.getCurrentPlayerName();
-      this.lastActionText = `${name} が ${COLOR_CONFIG[card.color].name} に ${card.type === 'investment' ? '握手カード🤝' : '数字 ' + card.value} を配置しました。`;
-      this.history.push({ text: this.lastActionText });
-      this.turnStep = 2;
-    } else if (action === "discard") {
-      hand.splice(cardIdx, 1);
-      this.discardPiles[card.color].push(card);
-      this.lastDiscardedColor = card.color;
-      const name = this.getCurrentPlayerName();
-      this.lastActionText = `${name} が ${COLOR_CONFIG[card.color].name} の捨て札に ${card.type === 'investment' ? '握手カード🤝' : '数字 ' + card.value} を捨てました。`;
-      this.history.push({ text: this.lastActionText });
-      this.turnStep = 2;
-    }
-
-    this.update();
-  }
-
-  drawCard(source, color = null) {
-    if (this.status !== "playing" || this.turnStep !== 2) return;
-    const pId = this.turnPlayer;
-    let card = null;
-
-    if (source === "deck") {
-      if (this.deck.length === 0) return;
-      card = this.deck.pop();
-    } else if (source === "discard" && color) {
-      if (color === this.lastDiscardedColor) return;
-      if (this.discardPiles[color].length === 0) return;
-      card = this.discardPiles[color].pop();
-    }
-
-    if (!card) return;
-    this.hands[pId].push(card);
-    this.sortHand(pId);
-
-    // Check round end
-    if (this.deck.length === 0) {
-      this.endRound();
-      return;
-    }
-
-    // Switch turn and show curtain
-    this.turnPlayer = (pId === this.p1) ? this.p2 : this.p1;
-    this.turnStep = 1;
-    this.lastDiscardedColor = null;
-
-    // Show pass-turn privacy curtain
-    this.showCurtain();
-  }
-
-  showCurtain() {
-    document.getElementById("passTurnTitle").textContent = `${this.getCurrentPlayerName()} のターンです`;
-    showModal("passTurn");
-  }
-
-  resumeTurn() {
-    this.update();
-  }
-
-  calcScores(pId) {
-    const exps = this.expeditions[pId];
-    const details = {};
-    let total = 0;
-
-    COLORS.forEach(c => {
-      const cards = exps[c];
-      if (cards.length === 0) {
-        details[c] = { card_count: 0, investments: 0, numbers_sum: 0, base_score: 0, multiplier: 1, subtotal: 0, bonus: 0, total: 0 };
-      } else {
-        const inv = cards.filter(x => x.type === "investment").length;
-        const sum = cards.filter(x => x.type === "number").reduce((a, x) => a + x.value, 0);
-        const base = sum - 20;
-        const mult = inv + 1;
-        const sub = base * mult;
-        const bonus = cards.length >= 8 ? 20 : 0;
-        const cardTot = sub + bonus;
-        details[c] = { card_count: cards.length, investments: inv, numbers_sum: sum, base_score: base, multiplier: mult, subtotal: sub, bonus: bonus, total: cardTot };
-        total += cardTot;
-      }
-    });
-
-    return { details, total };
-  }
-
-  endRound() {
-    const p1Sc = this.calcScores(this.p1);
-    const p2Sc = this.calcScores(this.p2);
-
-    this.roundScores[this.p1].push(p1Sc);
-    this.roundScores[this.p2].push(p2Sc);
-
-    this.cumulativeScores[this.p1] += p1Sc.total;
-    this.cumulativeScores[this.p2] += p2Sc.total;
-
-    if (this.currentRound >= this.maxRounds) {
-      this.status = "game_over";
-      this.lastActionText = "全3ラウンド終了！ 最終結果発表！";
-    } else {
-      this.status = "round_over";
-      this.lastActionText = `第 ${this.currentRound} ラウンド終了！`;
-    }
-
-    this.update();
-  }
-
-  nextRound() {
-    if (this.status !== "round_over") return;
-    this.currentRound += 1;
-    this.initRound();
-    this.showCurtain();
-  }
-
-  restart() {
-    this.currentRound = 1;
-    this.cumulativeScores = { [this.p1]: 0, [this.p2]: 0 };
-    this.roundScores = { [this.p1]: [], [this.p2]: [] };
-    this.initRound();
-    this.showCurtain();
-  }
-
-  getState() {
-    const activeP = this.turnPlayer;
-    const oppP = (activeP === this.p1) ? this.p2 : this.p1;
-
-    const discardTops = {};
-    const discardCounts = {};
-    COLORS.forEach(c => {
-      const p = this.discardPiles[c];
-      discardTops[c] = p.length > 0 ? p[p.length - 1] : null;
-      discardCounts[c] = p.length;
-    });
-
-    const validExpeditions = {};
-    if (this.status === "playing" && this.turnStep === 1) {
-      this.hands[activeP].forEach(card => {
-        validExpeditions[card.id] = this.canPlayExpedition(activeP, card);
-      });
-    }
-
-    return {
-      room_id: "PASS_AND_PLAY",
-      status: this.status,
-      current_round: this.currentRound,
-      max_rounds: this.maxRounds,
-      time_limit: 0,
-      time_left: 0,
-      deck_count: this.deck.length,
-      turn_player_id: activeP,
-      is_my_turn: true,
-      turn_step: this.turnStep,
-      last_discarded_color: this.lastDiscardedColor,
-      last_action_text: this.lastActionText,
-      me: {
-        id: activeP,
-        name: activeP === this.p1 ? this.p1Name : this.p2Name,
-        cumulative_score: this.cumulativeScores[activeP],
-        round_scores: this.roundScores[activeP].map(s => s.total)
-      },
-      opponent: {
-        id: oppP,
-        name: oppP === this.p1 ? this.p1Name : this.p2Name,
-        connected: true,
-        cumulative_score: this.cumulativeScores[oppP],
-        round_scores: this.roundScores[oppP].map(s => s.total)
-      },
-      my_hand: this.hands[activeP],
-      opp_hand_count: this.hands[oppP].length,
-      my_expeditions: this.expeditions[activeP],
-      opp_expeditions: this.expeditions[oppP],
-      my_scores: this.calcScores(activeP),
-      opp_scores: this.calcScores(oppP),
-      discard_tops: discardTops,
-      discard_counts: discardCounts,
-      valid_expeditions: validExpeditions,
-      history: this.history.slice(-10),
-      waiting_for_players: false
-    };
-  }
-
-  update() {
-    currentGameState = this.getState();
-    handleGameStateUpdate(currentGameState);
-  }
-}
-
-function startPassAndPlayMatch() {
-  sounds.playSelect();
-  if (ws) ws.close();
-  closeP2P();
-  gameMode = "pass_play";
-  passPlayInstance = new PassAndPlayGame();
-  passPlayInstance.update();
 }
 
 // Helper for P2P messages
